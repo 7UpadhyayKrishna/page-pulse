@@ -280,3 +280,185 @@ button:disabled {
     margin-top: 0.55rem;
   }
 }
+
+/* Docs / architecture page */
+.top-nav {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(760px, calc(100% - 2rem));
+  margin: 1.25rem auto 0;
+  font-size: 0.95rem;
+}
+
+.top-nav a {
+  color: var(--accent-deep);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.top-nav a:hover {
+  text-decoration: underline;
+}
+
+.top-nav-brand {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--accent-deep);
+}
+
+.docs-shell {
+  width: min(760px, calc(100% - 2rem));
+  padding-top: clamp(1.5rem, 5vh, 3rem);
+}
+
+.toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.1rem;
+  margin: 0 0 2.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+  animation: rise 0.7s ease-out 0.08s both;
+}
+
+.toc a {
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.toc a:hover {
+  color: var(--accent-deep);
+}
+
+.doc-section {
+  margin-bottom: 3rem;
+  padding-top: 0.25rem;
+  animation: rise 0.55s ease-out both;
+}
+
+.doc-section h2 {
+  margin: 0 0 0.85rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 3.5vw, 1.85rem);
+  font-weight: 550;
+  color: var(--accent-deep);
+}
+
+.doc-section h3 {
+  margin: 1.75rem 0 0.65rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 550;
+}
+
+.doc-section p,
+.doc-section li {
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+.doc-section ul,
+.doc-section ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.doc-section li + li {
+  margin-top: 0.35rem;
+}
+
+.doc-section code {
+  font-size: 0.88em;
+  background: rgba(15, 110, 86, 0.08);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  margin: 0.75rem 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.table-wrap th,
+.table-wrap td {
+  text-align: left;
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.table-wrap th {
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  background: rgba(228, 235, 227, 0.6);
+}
+
+.table-wrap tr:last-child td {
+  border-bottom: 0;
+}
+
+.diagram {
+  margin: 1rem 0 1.5rem;
+  padding: 1rem;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid var(--line);
+}
+
+.diagram .mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+}
+
+.adr,
+.failure {
+  margin: 1.25rem 0 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.adr h3,
+.failure h3 {
+  margin-top: 0;
+}
+
+.docs-note {
+  margin: 0 0 1rem;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.home-link {
+  margin: 0 0 1.5rem;
+  animation: rise 0.7s ease-out 0.05s both;
+}
+
+.home-link a {
+  color: var(--accent-deep);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.home-link a:hover {
+  border-bottom-color: var(--accent);
+}

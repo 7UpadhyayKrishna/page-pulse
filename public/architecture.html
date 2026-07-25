@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page Pulse — Scale Architecture</title>
+    <meta
+      name="description"
+      content="Architecture for scaling Page Pulse to 10k audits/day, 500 concurrent bursts, and a customer-facing latency SLA."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: "base",
+        themeVariables: {
+          primaryColor: "#d7e8df",
+          primaryTextColor: "#14201a",
+          primaryBorderColor: "#0f6e56",
+          lineColor: "#3d4f45",
+          secondaryColor: "#e4ebe3",
+          tertiaryColor: "#f3f6f2",
+          fontFamily: "DM Sans, sans-serif",
+        },
+      });
+    </script>
+  </head>
+  <body class="docs-page">
+    <div class="atmosphere" aria-hidden="true"></div>
+
+    <nav class="top-nav">
+      <a href="/">← Audit UI</a>
+      <span class="top-nav-brand">Page Pulse</span>
+    </nav>
+
+    <main class="shell docs-shell">
+      <header class="brand-block">
+        <p class="brand">Page Pulse</p>
+        <h1>Design for scale</h1>
+        <p class="lede">
+          Architecture, technology decisions, failure modes, and operations for
+          10,000 audits/day, 500 concurrent bursts, and a customer-facing latency SLA.
+        </p>
+      </header>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#architecture">Architecture</a>
+        <a href="#adr">Decisions</a>
+        <a href="#failures">Failures</a>
+        <a href="#ops">Observability</a>
+      </nav>
+
+      <section id="architecture" class="doc-section">
+        <h2>Architecture</h2>
+        <p>
+          Task A’s sync API with in-memory cache and rate limits works for a demo.
+          At burst scale, state must be shared and load leveled. The target system
+          keeps the same validation discipline and moves coordination to Redis,
+          a worker pool, and a queue.
+        </p>
+
+        <h3>Scale targets</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Signal</th>
+                <th>Target</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Daily volume</td>
+                <td>10,000 audits</td>
+                <td>~0.12 RPS average — capacity is burst-driven</td>
+              </tr>
+              <tr>
+                <td>Concurrent burst</td>
+                <td>500 in-flight</td>
+                <td>Design driver for workers, queue, admission</td>
+              </tr>
+              <tr>
+                <td>Latency SLA</td>
+                <td>p95 ≤ 2s</td>
+                <td>Cache hits and warm sync audits</td>
+              </tr>
+              <tr>
+                <td>Hard fetch bound</td>
+                <td>~8s</td>
+                <td>Timeout is an error, not the SLA</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Components</h3>
+        <ul>
+          <li><strong>Edge / CDN / WAF</strong> — TLS, static UI, basic abuse protection</li>
+          <li><strong>API fleet (Hono/Node containers)</strong> — validate, rate-limit, cache, admit sync vs enqueue</li>
+          <li><strong>Redis</strong> — rate limits, audit cache (TTL), job results (TTL)</li>
+          <li><strong>Queue (BullMQ or SQS)</strong> — burst absorption, retries, DLQ</li>
+          <li><strong>Audit worker pool</strong> — fleet concurrency ≈ 500; timed fetch + parse</li>
+          <li><strong>Observability</strong> — logs, metrics, traces via OpenTelemetry</li>
+        </ul>
+
+        <h3>Diagram</h3>
+        <div class="diagram" role="img" aria-label="Page Pulse scale architecture flowchart">
+          <pre class="mermaid">
+flowchart TB
+  Client --> Edge[Edge_CDN_WAF]
+  Edge --> API[API_Fleet_Hono]
+  API --> RL[Redis_RateLimit]
+  API --> Cache[Redis_AuditCache]
+  Cache -->|HIT| API
+  Cache -->|MISS| Router{Sync_or_Enqueue}
+  Router -->|capacity_available| Workers[Audit_Worker_Pool]
+  Router -->|saturated| Queue[Redis_BullMQ_or_SQS]
+  Queue --> Workers
+  Workers --> Outbound[Outbound_HTTP_fetch]
+  Workers --> Cache
+  Workers --> Jobs[(Job_Results_Redis_TTL)]
+  API --> Jobs
+  API --> Metrics[Metrics_Logs_Traces]
+          </pre>
+        </div>
+
+        <h3>Data flow</h3>
+        <ol>
+          <li>Ingress at Edge → API; propagate <code>X-Request-Id</code>.</li>
+          <li>Validate URL (http/https only) and SSRF guards.</li>
+          <li>Redis sliding-window rate limit per customer → <code>429</code> when exceeded.</li>
+          <li>Cache lookup by normalized URL → HIT returns immediately (SLA path).</li>
+          <li>
+            MISS admission: free worker slot → sync audit and cache; saturated →
+            enqueue and return <code>202</code> + <code>jobId</code>.
+          </li>
+          <li>Workers fetch/parse, write job results and successful audits to Redis.</li>
+          <li>Clients poll <code>GET /api/jobs/:id</code> for async completion.</li>
+        </ol>
+
+        <h3>Queueing strategy</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mode</th>
+                <th>When</th>
+                <th>Client sees</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Sync</td>
+                <td>Cache miss + free capacity</td>
+                <td><code>200</code> audit payload</td>
+              </tr>
+              <tr>
+                <td>Async enqueue</td>
+                <td>Cache miss + pool saturated</td>
+                <td><code>202</code> + jobId</td>
+              </tr>
+              <tr>
+                <td>Backpressure</td>
+                <td>Queue depth/lag over hard limit</td>
+                <td><code>503</code> with retry guidance</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Retries use exponential backoff with jitter; exhausted jobs go to a DLQ.
+          Idempotency keys avoid duplicate work on client retries.
+        </p>
+
+        <h3>Where state lives</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>State</th>
+                <th>Store</th>
+                <th>Lifetime</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Rate-limit counters</td>
+                <td>Redis</td>
+                <td>Window duration</td>
+              </tr>
+              <tr>
+                <td>Audit cache</td>
+                <td>Redis</td>
+                <td><code>CACHE_TTL_SECONDS</code></td>
+              </tr>
+              <tr>
+                <td>Job queue / retries</td>
+                <td>BullMQ or SQS</td>
+                <td>Until done / DLQ</td>
+              </tr>
+              <tr>
+                <td>Job results</td>
+                <td>Redis</td>
+                <td>Short TTL (15–60 min)</td>
+              </tr>
+              <tr>
+                <td>Config / flags</td>
+                <td>Env (+ flag service)</td>
+                <td>Deploy / flag change</td>
+              </tr>
+              <tr>
+                <td>Relational DB</td>
+                <td>Not required for MVP</td>
+                <td>—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="adr" class="doc-section">
+        <h2>Technology decision record</h2>
+        <p>Each decision lists the choice, the rejected alternative, and why.</p>
+
+        <article class="adr">
+          <h3>ADR-1 — API hosting: container fleet</h3>
+          <p><strong>Choice:</strong> Hono/Node on Fly.io or AWS ECS with explicit concurrency.</p>
+          <p><strong>Rejected:</strong> Pure Vercel serverless as the audit execution plane.</p>
+          <p>
+            <strong>Why:</strong> Burst control and warm pools matter more than average RPS.
+            Containers make a fleet-wide ~500 concurrency budget and Redis connection reuse
+            predictable. Serverless cold starts and opaque concurrency undermine a p95 SLA under burst.
+          </p>
+        </article>
+
+        <article class="adr">
+          <h3>ADR-2 — Shared store: Redis</h3>
+          <p><strong>Choice:</strong> Redis for cache, rate limits, and job results.</p>
+          <p><strong>Rejected:</strong> Process-local in-memory <code>Map</code>.</p>
+          <p>
+            <strong>Why:</strong> Replicas must share “already audited” and “customer limited.”
+            In-memory state splits under load balancing, collapsing hit rate and leaking limits.
+          </p>
+        </article>
+
+        <article class="adr">
+          <h3>ADR-3 — Burst absorption: queue</h3>
+          <p><strong>Choice:</strong> BullMQ on Redis (or SQS if ops prefers managed).</p>
+          <p><strong>Rejected:</strong> Only in-request processing with no queue.</p>
+          <p>
+            <strong>Why:</strong> Without a queue, saturation becomes cascading timeouts.
+            A queue load-levels bursts, enables retries/DLQ, and lets the API return <code>202</code>.
+          </p>
+        </article>
+
+        <article class="adr">
+          <h3>ADR-4 — Admission: sync + async hybrid</h3>
+          <p><strong>Choice:</strong> Sync when capacity exists; enqueue when saturated.</p>
+          <p><strong>Rejected:</strong> Always-async (hurts interactive SLA) and always-sync (melts under burst).</p>
+          <p>
+            <strong>Why:</strong> Hybrid preserves fast HIT/warm paths and uses the queue as a safety valve.
+          </p>
+        </article>
+
+        <article class="adr">
+          <h3>ADR-5 — Observability: OpenTelemetry</h3>
+          <p><strong>Choice:</strong> OTel → Prometheus/Grafana or Datadog.</p>
+          <p><strong>Rejected:</strong> Console-only JSON logs.</p>
+          <p>
+            <strong>Why:</strong> SLA burn, cache hit ratio, and queue lag need metrics and alerts,
+            not only searchable logs. Logs stay for forensics via <code>requestId</code>.
+          </p>
+        </article>
+      </section>
+
+      <section id="failures" class="doc-section">
+        <h2>Failure mode analysis</h2>
+
+        <article class="failure">
+          <h3>1. Outbound fetch storms / slow targets</h3>
+          <p>
+            <strong>Why likely:</strong> Every audit is outbound HTTP. Bursts amplify slow TTFs,
+            redirect chains, and stampedes after cache expiry.
+          </p>
+          <p>
+            <strong>Mitigation:</strong> Timeouts and byte caps; fleet + per-host concurrency;
+            circuit breakers; cache TTL with single-flight; backpressure via <code>202</code>/<code>503</code>.
+          </p>
+        </article>
+
+        <article class="failure">
+          <h3>2. Redis unavailable or partitioned</h3>
+          <p>
+            <strong>Why likely:</strong> Redis is the coordination plane for cache, limits, and jobs.
+          </p>
+          <p>
+            <strong>Mitigation:</strong> Rate-limit <em>fail-closed</em>; cache <em>fail-open</em> with
+            worker caps still enforced; Redis call timeouts; managed HA; degrade flags;
+            alert on Redis errors before SLA burns.
+          </p>
+        </article>
+
+        <article class="failure">
+          <h3>3. Worker saturation / queue backup</h3>
+          <p>
+            <strong>Why likely:</strong> Average load is tiny, but spikes and slow targets fill
+            500 slots and grow lag silently.
+          </p>
+          <p>
+            <strong>Mitigation:</strong> Admission thresholds; max queue depth; retries + DLQ;
+            autoscale on depth/concurrency; alert on oldest job age and <code>202</code> ratio;
+            customer-visible job status.
+          </p>
+        </article>
+      </section>
+
+      <section id="ops" class="doc-section">
+        <h2>Observability and rollback</h2>
+
+        <h3>Monitor and alert</h3>
+        <ul>
+          <li>Request rate; error rate by code (<code>TIMEOUT</code>, <code>RATE_LIMITED</code>, <code>FETCH_FAILED</code>, 5xx)</li>
+          <li>Latency p50 / <strong>p95</strong> / p99 on sync path — SLA: p95 ≤ 2s for 5m → page</li>
+          <li>Cache hit ratio; <code>202</code> ratio (saturation)</li>
+          <li>In-flight audits; queue depth; oldest job age; DLQ count</li>
+          <li>Redis latency/errors; outbound success; per-host breaker state</li>
+        </ul>
+        <p>
+          Structured logs and OTel traces carry <code>requestId</code>, <code>cached</code>, and
+          <code>jobId</code> for correlation.
+        </p>
+
+        <h3>Rollback a bad deploy</h3>
+        <ol>
+          <li>Detect via SLA/error/canary alerts; halt progressive rollout.</li>
+          <li>Shift traffic to the previous known-good container image (blue/green reverse).</li>
+          <li>
+            Optional degrade flags: async-only admission, temporary longer cache TTL,
+            disable the bad feature path.
+          </li>
+          <li>
+            Verify: <code>/api/health</code>, synthetic audit, second call cache HIT,
+            p95/errors/queue depth back to baseline.
+          </li>
+          <li>Postmortem; fix forward in a new release. Keep Redis key changes backward compatible across one release so rollback stays safe.</li>
+        </ol>
+      </section>
+
+      <p class="docs-note">
+        Source markdown also lives in the repo under
+        <code>docs/ARCHITECTURE.md</code>, <code>docs/ADR.md</code>,
+        <code>docs/FAILURE_MODES.md</code>, and <code>docs/OPERATIONS.md</code>.
+      </p>
+    </main>
+
+    <footer class="site-footer">
+      <a
+        href="https://digitalheroesco.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        >Built for Digital Heroes Training Task</a
+      >
+    </footer>
+  </body>
+</html>
