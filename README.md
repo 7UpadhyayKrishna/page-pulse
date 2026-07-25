@@ -2,8 +2,8 @@
 
 Production-grade URL audit service. Validates input, fetches with timeouts and concurrency limits, caches repeat audits, rate-limits per client, and returns structured JSON with request IDs.
 
-**Live:** https://page-pulse-beta-ivory.vercel.app  
-**Scale architecture (Task B):** https://page-pulse-beta-ivory.vercel.app/architecture.html
+**Live:** https://page-pulse-six-lake.vercel.app  
+**Scale architecture (Task B):** https://page-pulse-six-lake.vercel.app/architecture.html
 
 Markdown sources: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/ADR.md`](docs/ADR.md), [`docs/FAILURE_MODES.md`](docs/FAILURE_MODES.md), [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
 
