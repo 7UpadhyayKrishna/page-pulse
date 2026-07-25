@@ -2,7 +2,7 @@
 
 Production-grade URL audit service. Validates input, fetches with timeouts and concurrency limits, caches repeat audits, rate-limits per client, and returns structured JSON with request IDs.
 
-**Live:** _deploying — update after Vercel URL is assigned_
+**Live:** https://page-pulse-beta-ivory.vercel.app
 
 ## Quick start
 

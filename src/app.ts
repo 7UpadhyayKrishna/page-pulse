@@ -33,14 +33,18 @@ async function readAuditInput(c: {
   req: {
     method: string;
     query: (key: string) => string | undefined;
-    json: () => Promise<unknown>;
+    text: () => Promise<string>;
   };
 }): Promise<unknown> {
   if (c.req.method === "GET") {
     return { url: c.req.query("url") ?? "" };
   }
+  const text = await c.req.text();
+  if (!text.trim()) {
+    throw new AppError("VALIDATION_ERROR", "Request body must be JSON", 400);
+  }
   try {
-    return await c.req.json();
+    return JSON.parse(text) as unknown;
   } catch {
     throw new AppError("VALIDATION_ERROR", "Request body must be JSON", 400);
   }
@@ -77,7 +81,7 @@ export function createApp(options: CreateAppOptions = {}) {
     req: {
       method: string;
       query: (key: string) => string | undefined;
-      json: () => Promise<unknown>;
+      text: () => Promise<string>;
     };
     get: (key: "requestId") => string;
     set: (key: "cached", value: boolean) => void;
@@ -161,3 +165,4 @@ export function createApp(options: CreateAppOptions = {}) {
 }
 
 export const app = createApp();
+export default app;

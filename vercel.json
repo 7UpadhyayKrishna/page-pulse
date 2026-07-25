@@ -1,5 +1,5 @@
 {
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api" }
-  ]
+  "framework": null,
+  "buildCommand": "npm run typecheck",
+  "outputDirectory": "public"
 }
