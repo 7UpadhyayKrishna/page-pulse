@@ -8,8 +8,24 @@
   --warn: #8a4b12;
   --line: rgba(20, 32, 26, 0.12);
   --shadow: 0 24px 60px rgba(20, 32, 26, 0.08);
-  --font-display: "Fraunces", Georgia, serif;
-  --font-body: "DM Sans", "Segoe UI", sans-serif;
+  --font-display: "Roboto", sans-serif;
+  --font-body: "Roboto", sans-serif;
+}
+
+body,
+.brand,
+h1,
+h2,
+h3,
+button,
+input,
+.top-nav-brand,
+.doc-section h2,
+.doc-section h3 {
+  font-family: "Roboto", sans-serif;
+  font-optical-sizing: auto;
+  font-style: normal;
+  font-variation-settings: "wdth" 100;
 }
 
 * {
